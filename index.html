@@ -56,6 +56,18 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .done{border:3px solid var(--ink);padding:24px 20px;margin:14px 0}
 .mis{border-top:1px solid var(--mut);padding:10px 0;font-size:16px}
 .mis em{color:var(--ok);font-style:normal;font-weight:700}
+.mis small{color:var(--red);font-weight:700;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--ink);border:2px solid var(--ink);margin:16px 0}
+.stats div{background:var(--bg);padding:10px 12px;display:flex;flex-direction:column}
+.stats b{font-size:28px;font-stretch:110%;line-height:1.1}
+.stats span{font-size:13px;color:var(--mut)}
+h3{font-size:20px;font-stretch:110%;margin:26px 0 4px}
+.trow{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,auto);gap:12px;align-items:center;width:100%;text-align:start;font:inherit;font-size:15px;background:none;border:0;border-top:1px solid var(--mut);padding:10px 0;color:var(--ink);cursor:pointer;min-height:48px}
+.trow em{color:var(--red);font-style:normal;font-weight:700}
+.tb{height:10px;background:var(--soft)}.tb i{display:block;height:100%;background:var(--red)}
+.gs{display:flex;align-items:center;gap:12px;font:inherit;font-size:16px;background:none;border:0;color:var(--ink);cursor:pointer;min-height:44px;padding:0;margin:-4px 0 12px;text-align:start}
+.gs::before{content:'';width:24px;height:24px;border:2px solid var(--ink);flex:none}
+.gs.on::before{background:var(--red);border-color:var(--red);box-shadow:inset 0 0 0 3px var(--bg)}
 .sheet h2{font-size:24px;font-stretch:110%;margin:28px 0 6px;border-bottom:3px solid var(--ink);padding-bottom:4px}
 .sheet dt{font-weight:700;margin-top:14px}
 .sheet dd{margin:4px 0 0;white-space:pre-line;color:var(--ink);opacity:.9}
@@ -79,7 +91,7 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--mut);padding:0 4px}
 <main>
 <div class="bar"><select id="topic" aria-label="Dział"></select></div>
 <section id="view"></section>
-<footer>Materiał: „Ćw. 1” i „Prezentacja 2” (dr inż. K. Bachanek, US). Postęp zapisuje się na tym urządzeniu.</footer>
+<footer>Materiał: „Ćw. 1” i „Prezentacja 2” (dr inż. K. Bachanek, US). Postęp i statystyki zapisują się tylko na tym urządzeniu – nikt inny ich nie widzi.</footer>
 </main>
 <script>
 {
@@ -346,7 +358,7 @@ let S={};try{S=JSON.parse(localStorage.getItem('audyt.v1'))||{}}catch(e){}
 S.known=S.known||{};S.topic=S.topic||'all';S.tab=S.tab||'fiszki';
 const save=()=>{try{localStorage.setItem('audyt.v1',JSON.stringify(S))}catch(e){}};
 const cards=C.map(([t,q,a])=>({t,q,a,id:t+'|'+q}));
-const quiz=Q.map(([t,q,o,e])=>({t,q,ok:o[0],o,e}));
+const quiz=Q.map(([t,q,o,e])=>({t,q,ok:o[0],o,e,id:t+'|'+q}));
 const inT=x=>S.topic==='all'||x.t===S.topic;
 const view=$('#view');
 
@@ -382,33 +394,66 @@ function fYes(){S.known[cur.id]=1;save();fNext()}
 function fNo(){deck.splice(Math.min(3,deck.length),0,cur);fNext()}
 
 /* ---------- QUIZ ---------- */
-let qs=[],qi=0,score=0,picked=-1,mis=[];
-function qMenu(){
-  qs=[];qi=0;
-  const n=quiz.filter(inT).length;
-  view.innerHTML=`<div class="done"><p class="tag">${esc(S.topic==='all'?'Wszystkie działy':T[S.topic])}</p><div class="big">${n}<small> pytań</small></div><p>Pytania jednokrotnego wyboru, odpowiedzi w losowej kolejności. Po każdej odpowiedzi widzisz, czy była dobra.</p><div class="opts">${[10,20].filter(x=>x<n).map(x=>`<button class="b" data-n="${x}">Quiz – ${x} pytań</button>`).join('')}<button class="b p" data-n="${n}">Wszystkie pytania (${n})</button></div></div>`;
-  view.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>qStart(shuffle(quiz.filter(inT)).slice(0,+b.dataset.n)));
+/* S.qr[id] = {ok,bad,guess,s} – liczniki odpowiedzi i ostatni wynik ('ok' zaliczone, 'bad' błąd, 'guess' trafione strzałem) */
+S.qr=S.qr||{};
+let qs=[],qi=0,picked=-1,guess=false,run=[],resetArm=false;
+const st=q=>S.qr[q.id]&&S.qr[q.id].s;
+const toRev=q=>st(q)==='bad'||st(q)==='guess';
+function setRes(q,s,prev){const r=S.qr[q.id]=S.qr[q.id]||{ok:0,bad:0,guess:0};if(prev)r[prev]=Math.max(0,r[prev]-1);r[s]++;r.s=s;save()}
+function stats(list){
+  let ok=0,bad=0,gs=0,nw=0,a=0,c=0;
+  list.forEach(q=>{const r=S.qr[q.id];if(!r||!r.s){nw++;return}a+=r.ok+r.bad+r.guess;c+=r.ok;if(r.s==='ok')ok++;else if(r.s==='bad')bad++;else gs++});
+  return {n:list.length,ok,bad,gs,nw,a,c,pct:list.length?Math.round(ok/list.length*100):0,acc:a?Math.round(c/a*100):0};
 }
-function qStart(list){qs=list.map(q=>({...q,opts:shuffle(q.o)}));qi=0;score=0;mis=[];picked=-1;qDraw()}
+function qMenu(){
+  qs=[];qi=0;resetArm=false;
+  const pool=quiz.filter(inT),s=stats(pool),rev=pool.filter(toRev),fresh=pool.filter(q=>!st(q));
+  let h=`<div class="done"><p class="tag">${esc(S.topic==='all'?'Wszystkie działy':T[S.topic])}</p>`;
+  if(!s.n){view.innerHTML=h+'<p>W tym dziale nie ma pytań quizowych – wybierz inny dział albo ucz się z fiszek.</p></div>';return}
+  h+=`<div class="meta"><span>Opanowane pytania (ostatnia odpowiedź dobra, bez strzału)</span><span>${s.ok} z ${s.n}</span></div><div class="big">${s.pct}<small>%</small></div><div class="prog"><i style="width:${s.pct}%"></i></div>`;
+  h+=`<div class="stats">${[['Zaliczone',s.ok],['Błędne',s.bad],['Strzelane',s.gs],['Nieruszone',s.nw],['Skuteczność',s.a?s.acc+'%':'–'],['Odpowiedzi',s.a]].map(([l,v])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>`;
+  h+=`<div class="opts">${rev.length?`<button class="b r" id="qrev">Powtórz błędne i strzelane (${rev.length})</button>`:''}${fresh.length&&fresh.length<s.n?`<button class="b" id="qnew">Tylko nieruszone (${fresh.length})</button>`:''}${[10,20].filter(x=>x<s.n).map(x=>`<button class="b" data-n="${x}">Losowe – ${x} pytań</button>`).join('')}<button class="b p" data-n="${s.n}">Wszystkie pytania (${s.n})</button></div></div>`;
+  if(S.topic==='all')h+='<h3>Postęp w działach</h3>'+Object.keys(T).map(k=>{const p=quiz.filter(q=>q.t===k);if(!p.length)return '';const x=stats(p),r=x.bad+x.gs;return `<button class="trow" data-t="${k}"><span>${esc(T[k])}</span><span class="tb"><i style="width:${x.pct}%"></i></span><span>${x.pct}%${r?` · <em>${r} do powt.</em>`:''}</span></button>`}).join('');
+  if(s.a)h+=`<button class="b" id="qreset" style="margin-top:22px">Wyzeruj statystyki ${S.topic==='all'?'quizu':'tego działu'}</button>`;
+  view.innerHTML=h;
+  view.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>qStart(shuffle(pool).slice(0,+b.dataset.n)));
+  if(rev.length)$('#qrev').onclick=()=>qStart(shuffle(rev));
+  if($('#qnew'))$('#qnew').onclick=()=>qStart(shuffle(fresh));
+  view.querySelectorAll('.trow').forEach(b=>b.onclick=()=>{S.topic=b.dataset.t;$('#topic').value=S.topic;save();qMenu();window.scrollTo(0,0)});
+  if($('#qreset'))$('#qreset').onclick=e=>{if(!resetArm){resetArm=true;e.currentTarget.textContent='Na pewno? Kliknij jeszcze raz, aby wyzerować';e.currentTarget.classList.add('r');return}pool.forEach(q=>delete S.qr[q.id]);save();qMenu()};
+}
+function qStart(list){qs=list.map(q=>({...q,opts:shuffle(q.o)}));qi=0;picked=-1;guess=false;run=[];qDraw();window.scrollTo(0,0)}
 function qDraw(){
   if(qi>=qs.length)return qEnd();
-  const q=qs[qi],pct=Math.round(qi/qs.length*100);
-  let h=`<div class="meta"><span>Pytanie ${qi+1} z ${qs.length}</span><span>Dobrze: ${score}</span></div><div class="prog"><i style="width:${pct}%"></i></div>`;
+  const q=qs[qi],pct=Math.round(qi/qs.length*100),good=run.filter(x=>x==='ok').length;
+  let h=`<div class="meta"><span>Pytanie ${qi+1} z ${qs.length}</span><span>Zaliczone: ${good}</span></div><div class="prog"><i style="width:${pct}%"></i></div>`;
   h+=`<div class="tag" style="margin-top:14px">${esc(T[q.t])}</div><div class="q" style="margin-top:6px">${esc(q.q)}</div><div class="opts">`;
   h+=q.opts.map((o,i)=>{let c='';if(picked>=0){if(o===q.ok)c=' ok';else if(i===picked)c=' bad'}return `<button class="opt${c}" data-i="${i}" ${picked>=0?'disabled':''}><b>${'ABCD'[i]}</b><span>${esc(o)}</span></button>`}).join('')+'</div>';
-  if(picked>=0){const good=q.opts[picked]===q.ok;h+=`<div class="exp"><strong>${good?'Dobrze!':'Źle.'}</strong>${good?'':' Poprawna: '+esc(q.ok)+'.'}${q.e?'\n'+esc(q.e):''}</div><button class="b p" id="next" style="width:100%">${qi+1<qs.length?'Dalej':'Zobacz wynik'} <span class="kb"><kbd>Enter</kbd></span></button>`}
+  h+=`<button class="gs${guess?' on':''}" id="gs" aria-pressed="${guess}">Strzelam – pytanie wróci do powtórki<span class="kb">&nbsp;<kbd>S</kbd></span></button>`;
+  if(picked>=0){
+    const r=run[qi];
+    const msg=r==='ok'?'<strong>Dobrze!</strong>':r==='guess'?'<strong>Trafione, ale strzelane</strong> – pytanie wróci do powtórki.':`<strong>Źle.</strong> Poprawna: ${esc(q.ok)}.`;
+    h+=`<div class="exp">${msg}${q.e?'\n'+esc(q.e):''}</div><button class="b p" id="next" style="width:100%">${qi+1<qs.length?'Dalej':'Zobacz wynik'} <span class="kb"><kbd>Enter</kbd></span></button>`;
+  }
   view.innerHTML=h;
   view.querySelectorAll('.opt').forEach(b=>b.onclick=()=>qPick(+b.dataset.i));
+  $('#gs').onclick=qGuess;
   if(picked>=0){$('#next').onclick=qNext;$('#next').focus()}
 }
-function qPick(i){if(picked>=0)return;picked=i;const q=qs[qi];if(q.opts[i]===q.ok)score++;else mis.push(q);qDraw()}
-function qNext(){qi++;picked=-1;qDraw();window.scrollTo(0,0)}
+function qPick(i){if(picked>=0)return;picked=i;const q=qs[qi];const s=q.opts[i]===q.ok?(guess?'guess':'ok'):'bad';run[qi]=s;setRes(q,s);qDraw()}
+function qGuess(){
+  guess=!guess;
+  if(picked>=0&&run[qi]!=='bad'){const ns=guess?'guess':'ok';setRes(qs[qi],ns,run[qi]);run[qi]=ns}
+  qDraw();
+}
+function qNext(){qi++;picked=-1;guess=false;qDraw();window.scrollTo(0,0)}
 function qEnd(){
-  const pct=Math.round(score/qs.length*100);
-  view.innerHTML=`<div class="done"><div class="big">${pct}<small>%</small></div><p>${score} z ${qs.length} poprawnie. ${pct>=90?'Świetnie!':pct>=60?'Nieźle – powtórz błędy.':'Warto wrócić do fiszek.'}</p><div class="row">${mis.length?`<button class="b r" id="rep">Powtórz błędne (${mis.length})</button>`:''}<button class="b p" id="new">Nowy quiz</button></div></div>`+
-  (mis.length?'<h3>Twoje błędy</h3>'+mis.map(q=>`<div class="mis">${esc(q.q)}<br><em>${esc(q.ok)}</em></div>`).join(''):'');
+  const ok=run.filter(x=>x==='ok').length,bad=run.filter(x=>x==='bad').length,gs=run.filter(x=>x==='guess').length,pct=Math.round(ok/qs.length*100);
+  const mis=qs.filter((q,i)=>run[i]!=='ok');
+  view.innerHTML=`<div class="done"><div class="big">${pct}<small>%</small></div><p>Zaliczone ${ok} z ${qs.length} · błędne ${bad} · strzelane ${gs}. ${pct>=90?'Świetnie!':pct>=60?'Nieźle – powtórz błędne i strzelane.':'Warto wrócić do fiszek.'}</p><div class="opts">${mis.length?`<button class="b r" id="rep">Powtórz błędne i strzelane z tego quizu (${mis.length})</button>`:''}<button class="b p" id="new">Statystyki i nowy quiz</button></div></div>`+
+  (mis.length?'<h3>Do powtórki</h3>'+mis.map(q=>`<div class="mis"><small>${run[qs.indexOf(q)]==='bad'?'Błąd':'Strzał'}</small> ${esc(q.q)}<br><em>${esc(q.ok)}</em></div>`).join(''):'');
   if(mis.length)$('#rep').onclick=()=>qStart(shuffle(mis));
-  $('#new').onclick=qMenu;
+  $('#new').onclick=()=>{qMenu();window.scrollTo(0,0)};
 }
 
 /* ---------- ŚCIĄGA ---------- */
@@ -435,7 +480,8 @@ document.addEventListener('keydown',e=>{
     else if(shown&&e.key==='1')fYes();else if(shown&&e.key==='2')fNo();
   }else if(S.tab==='quiz'&&qi<qs.length&&qs.length){
     const n='1234abcd'.indexOf(e.key.toLowerCase());
-    if(picked<0&&n>=0)qPick(n%4);
+    if(e.key.toLowerCase()==='s'){e.preventDefault();qGuess()}
+    else if(picked<0&&n>=0)qPick(n%4);
     else if(picked>=0&&e.key==='Enter'&&document.activeElement.id!=='next'){e.preventDefault();qNext()}
   }
 });
