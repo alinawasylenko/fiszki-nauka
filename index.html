@@ -90,7 +90,7 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--mut);padding:0 4px}
 </div></header>
 <main>
 <div class="bar"><select id="topic" aria-label="Dział"></select></div>
-<section id="view"></section>
+<section id="v-fiszki" hidden></section><section id="v-quiz" hidden></section><section id="v-sciaga" hidden></section>
 <footer>Materiał: „Ćw. 1” i „Prezentacja 2” (dr inż. K. Bachanek, US). Postęp i statystyki zapisują się tylko na tym urządzeniu – nikt inny ich nie widzi.</footer>
 </main>
 <script>
@@ -360,12 +360,12 @@ const save=()=>{try{localStorage.setItem('audyt.v1',JSON.stringify(S))}catch(e){
 const cards=C.map(([t,q,a])=>({t,q,a,id:t+'|'+q}));
 const quiz=Q.map(([t,q,o,e])=>({t,q,ok:o[0],o,e,id:t+'|'+q}));
 const inT=x=>S.topic==='all'||x.t===S.topic;
-const view=$('#view');
+const V={fiszki:$('#v-fiszki'),quiz:$('#v-quiz'),sciaga:$('#v-sciaga')},dirty={fiszki:1,quiz:1,sciaga:1},pos={};
 
 $('#topic').innerHTML='<option value="all">Wszystkie działy</option>'+Object.entries(T).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('');
 $('#topic').value=T[S.topic]?S.topic:'all';
-$('#topic').onchange=e=>{S.topic=e.target.value;save();start()};
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;save();start()});
+$('#topic').onchange=e=>setTopic(e.target.value);
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
 
 /* ---------- FISZKI ---------- */
 let deck=[],cur=null,shown=false;
@@ -376,16 +376,16 @@ function fDraw(){
   let h=`<div class="meta"><span>Umiesz ${k} z ${pool.length}</span><span>${pct}%</span></div><div class="prog"><i style="width:${pct}%"></i></div>`;
   if(!cur){
     h+=`<div class="done"><div class="big">${pct}<small>%</small></div><p>${pool.length?'Wszystkie fiszki z tego zakresu oznaczone jako umiane.':'Brak fiszek.'}</p><div class="row"><button class="b p" id="again">Powtórz od nowa</button><button class="b" id="toquiz">Sprawdź się w quizie</button></div></div>`;
-    view.innerHTML=h;
+    V.fiszki.innerHTML=h;
     $('#again').onclick=()=>{pool.forEach(c=>delete S.known[c.id]);save();fStart()};
-    $('#toquiz').onclick=()=>{S.tab='quiz';save();start()};
+    $('#toquiz').onclick=()=>show('quiz');
     return;
   }
   h+=`<div class="card" id="card" role="button" tabindex="0" aria-label="Pokaż odpowiedź"><span class="tag">${esc(T[cur.t])}</span><div class="q">${esc(cur.q)}</div>${shown?`<div class="a">${esc(cur.a)}</div>`:`<div class="hint">Dotknij, aby zobaczyć odpowiedź <span class="kb">· <kbd>spacja</kbd></span></div>`}</div>`;
   h+=shown?`<div class="row"><button class="b" id="no">Jeszcze nie <span class="kb"><kbd>2</kbd></span></button><button class="b p" id="yes">Umiem <span class="kb"><kbd>1</kbd></span></button></div>`
           :`<div class="row"><button class="b" id="skip">Pomiń</button><button class="b p" id="show">Pokaż odpowiedź</button></div>`;
   h+=`<p class="meta"><span>W talii zostało: ${deck.length+1}</span></p>`;
-  view.innerHTML=h;
+  V.fiszki.innerHTML=h;
   $('#card').onclick=()=>{if(!shown){shown=true;fDraw()}};
   if(shown){$('#yes').onclick=fYes;$('#no').onclick=fNo}
   else{$('#show').onclick=()=>{shown=true;fDraw()};$('#skip').onclick=()=>{deck.push(cur);fNext()}}
@@ -409,17 +409,17 @@ function qMenu(){
   qs=[];qi=0;resetArm=false;
   const pool=quiz.filter(inT),s=stats(pool),rev=pool.filter(toRev),fresh=pool.filter(q=>!st(q));
   let h=`<div class="done"><p class="tag">${esc(S.topic==='all'?'Wszystkie działy':T[S.topic])}</p>`;
-  if(!s.n){view.innerHTML=h+'<p>W tym dziale nie ma pytań quizowych – wybierz inny dział albo ucz się z fiszek.</p></div>';return}
+  if(!s.n){V.quiz.innerHTML=h+'<p>W tym dziale nie ma pytań quizowych – wybierz inny dział albo ucz się z fiszek.</p></div>';return}
   h+=`<div class="meta"><span>Opanowane pytania (ostatnia odpowiedź dobra, bez strzału)</span><span>${s.ok} z ${s.n}</span></div><div class="big">${s.pct}<small>%</small></div><div class="prog"><i style="width:${s.pct}%"></i></div>`;
   h+=`<div class="stats">${[['Zaliczone',s.ok],['Błędne',s.bad],['Strzelane',s.gs],['Nieruszone',s.nw],['Skuteczność',s.a?s.acc+'%':'–'],['Odpowiedzi',s.a]].map(([l,v])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>`;
   h+=`<div class="opts">${rev.length?`<button class="b r" id="qrev">Powtórz błędne i strzelane (${rev.length})</button>`:''}${fresh.length&&fresh.length<s.n?`<button class="b" id="qnew">Tylko nieruszone (${fresh.length})</button>`:''}${[10,20].filter(x=>x<s.n).map(x=>`<button class="b" data-n="${x}">Losowe – ${x} pytań</button>`).join('')}<button class="b p" data-n="${s.n}">Wszystkie pytania (${s.n})</button></div></div>`;
   if(S.topic==='all')h+='<h3>Postęp w działach</h3>'+Object.keys(T).map(k=>{const p=quiz.filter(q=>q.t===k);if(!p.length)return '';const x=stats(p),r=x.bad+x.gs;return `<button class="trow" data-t="${k}"><span>${esc(T[k])}</span><span class="tb"><i style="width:${x.pct}%"></i></span><span>${x.pct}%${r?` · <em>${r} do powt.</em>`:''}</span></button>`}).join('');
   if(s.a)h+=`<button class="b" id="qreset" style="margin-top:22px">Wyzeruj statystyki ${S.topic==='all'?'quizu':'tego działu'}</button>`;
-  view.innerHTML=h;
-  view.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>qStart(shuffle(pool).slice(0,+b.dataset.n)));
+  V.quiz.innerHTML=h;
+  V.quiz.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>qStart(shuffle(pool).slice(0,+b.dataset.n)));
   if(rev.length)$('#qrev').onclick=()=>qStart(shuffle(rev));
   if($('#qnew'))$('#qnew').onclick=()=>qStart(shuffle(fresh));
-  view.querySelectorAll('.trow').forEach(b=>b.onclick=()=>{S.topic=b.dataset.t;$('#topic').value=S.topic;save();qMenu();window.scrollTo(0,0)});
+  V.quiz.querySelectorAll('.trow').forEach(b=>b.onclick=()=>setTopic(b.dataset.t));
   if($('#qreset'))$('#qreset').onclick=e=>{if(!resetArm){resetArm=true;e.currentTarget.textContent='Na pewno? Kliknij jeszcze raz, aby wyzerować';e.currentTarget.classList.add('r');return}pool.forEach(q=>delete S.qr[q.id]);save();qMenu()};
 }
 function qStart(list){qs=list.map(q=>({...q,opts:shuffle(q.o)}));qi=0;picked=-1;guess=false;run=[];qDraw();window.scrollTo(0,0)}
@@ -435,8 +435,8 @@ function qDraw(){
     const msg=r==='ok'?'<strong>Dobrze!</strong>':r==='guess'?'<strong>Trafione, ale strzelane</strong> – pytanie wróci do powtórki.':`<strong>Źle.</strong> Poprawna: ${esc(q.ok)}.`;
     h+=`<div class="exp">${msg}${q.e?'\n'+esc(q.e):''}</div><button class="b p" id="next" style="width:100%">${qi+1<qs.length?'Dalej':'Zobacz wynik'} <span class="kb"><kbd>Enter</kbd></span></button>`;
   }
-  view.innerHTML=h;
-  view.querySelectorAll('.opt').forEach(b=>b.onclick=()=>qPick(+b.dataset.i));
+  V.quiz.innerHTML=h;
+  V.quiz.querySelectorAll('.opt').forEach(b=>b.onclick=()=>qPick(+b.dataset.i));
   $('#gs').onclick=qGuess;
   if(picked>=0){$('#next').onclick=qNext;$('#next').focus()}
 }
@@ -450,7 +450,7 @@ function qNext(){qi++;picked=-1;guess=false;qDraw();window.scrollTo(0,0)}
 function qEnd(){
   const ok=run.filter(x=>x==='ok').length,bad=run.filter(x=>x==='bad').length,gs=run.filter(x=>x==='guess').length,pct=Math.round(ok/qs.length*100);
   const mis=qs.filter((q,i)=>run[i]!=='ok');
-  view.innerHTML=`<div class="done"><div class="big">${pct}<small>%</small></div><p>Zaliczone ${ok} z ${qs.length} · błędne ${bad} · strzelane ${gs}. ${pct>=90?'Świetnie!':pct>=60?'Nieźle – powtórz błędne i strzelane.':'Warto wrócić do fiszek.'}</p><div class="opts">${mis.length?`<button class="b r" id="rep">Powtórz błędne i strzelane z tego quizu (${mis.length})</button>`:''}<button class="b p" id="new">Statystyki i nowy quiz</button></div></div>`+
+  V.quiz.innerHTML=`<div class="done"><div class="big">${pct}<small>%</small></div><p>Zaliczone ${ok} z ${qs.length} · błędne ${bad} · strzelane ${gs}. ${pct>=90?'Świetnie!':pct>=60?'Nieźle – powtórz błędne i strzelane.':'Warto wrócić do fiszek.'}</p><div class="opts">${mis.length?`<button class="b r" id="rep">Powtórz błędne i strzelane z tego quizu (${mis.length})</button>`:''}<button class="b p" id="new">Statystyki i nowy quiz</button></div></div>`+
   (mis.length?'<h3>Do powtórki</h3>'+mis.map(q=>`<div class="mis"><small>${run[qs.indexOf(q)]==='bad'?'Błąd':'Strzał'}</small> ${esc(q.q)}<br><em>${esc(q.ok)}</em></div>`).join(''):'');
   if(mis.length)$('#rep').onclick=()=>qStart(shuffle(mis));
   $('#new').onclick=()=>{qMenu();window.scrollTo(0,0)};
@@ -459,7 +459,7 @@ function qEnd(){
 /* ---------- ŚCIĄGA ---------- */
 let filt='';
 function sDraw(){
-  view.innerHTML=`<input id="find" type="search" placeholder="Szukaj, np. PDCA, ex ante, PCA…" value="${esc(filt)}" aria-label="Szukaj"><div class="sheet" id="list"></div>`;
+  V.sciaga.innerHTML=`<input id="find" type="search" placeholder="Szukaj, np. PDCA, ex ante, PCA…" value="${esc(filt)}" aria-label="Szukaj"><div class="sheet" id="list"></div>`;
   const f=$('#find');f.oninput=()=>{filt=f.value;sList()};sList();
 }
 function sList(){
@@ -469,9 +469,16 @@ function sList(){
   $('#list').innerHTML=it.length?Object.keys(by).map(t=>`<h2>${esc(T[t])}</h2><dl>${by[t].map(c=>`<dt>${esc(c.q)}</dt><dd>${esc(c.a)}</dd>`).join('')}</dl>`).join(''):'<p class="empty">Nic nie znaleziono.</p>';
 }
 
-function start(){
-  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===S.tab));
-  if(S.tab==='quiz')qMenu();else if(S.tab==='sciaga')sDraw();else fStart();
+/* Każda zakładka ma własny widok – przełączanie tylko je chowa/pokazuje, nic się nie resetuje. */
+const inSession=()=>qs.length&&qi<qs.length;
+function setTopic(k){S.topic=k;$('#topic').value=k;save();dirty.fiszki=dirty.sciaga=1;if(!inSession())dirty.quiz=1;show(S.tab,true)}
+function show(tab,keep){
+  if(!keep&&tab!==S.tab)pos[S.tab]=window.scrollY;
+  S.tab=tab;save();
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab));
+  for(const k in V)V[k].hidden=k!==tab;
+  if(dirty[tab]){dirty[tab]=0;if(tab==='quiz')qMenu();else if(tab==='sciaga')sDraw();else fStart();if(!keep)window.scrollTo(0,0)}
+  else if(!keep)window.scrollTo(0,pos[tab]||0);
 }
 document.addEventListener('keydown',e=>{
   if(e.target.matches('input,select')||e.metaKey||e.ctrlKey)return;
@@ -485,7 +492,7 @@ document.addEventListener('keydown',e=>{
     else if(picked>=0&&e.key==='Enter'&&document.activeElement.id!=='next'){e.preventDefault();qNext()}
   }
 });
-start();
+show(S.tab,true);
 if('serviceWorker' in navigator&&location.protocol==='https:'&&location.hostname.endsWith('github.io')){navigator.serviceWorker.register('sw.js').catch(()=>{})}
 }
 </script>
